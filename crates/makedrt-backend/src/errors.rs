@@ -24,7 +24,9 @@ pub enum BackendError {
     #[error("dimmension is out of range: max possible {max_possible}, got {got}")]
     DimOutOfRange { max_possible: usize, got: usize },
 
-    #[error("invalid slice: cannot narrow slice with len {len_a} to slice with start {start} and len {len_b}")]
+    #[error(
+        "invalid slice: cannot narrow slice with len {len_a} to slice with start {start} and len {len_b}"
+    )]
     InvalidSlice {
         len_a: usize,
         start: usize,

@@ -25,12 +25,11 @@ pub fn matmul_typed<T: CpuScalar>(
 
     if let Some(bias_st) = bias_st
         && (std::ptr::eq(bias_st, a_st)
-        || std::ptr::eq(bias_st, b_st)
-        || std::ptr::eq(bias_st, out_st)
-    )    {
+            || std::ptr::eq(bias_st, b_st)
+            || std::ptr::eq(bias_st, out_st))
+    {
         return Err(BackendError::AliasingNotSupported);
     }
-    
 
     let a_buf = a_st.read();
     let b_buf = b_st.read();

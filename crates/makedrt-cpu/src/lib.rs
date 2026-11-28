@@ -1,14 +1,17 @@
 pub mod kernels;
 
+use kernels::{
+    add::add_typed, matmul::matmul_typed, rms_norm::rms_norm_typed, rope::rope_typed,
+    silu_mul::silu_mul_typed, softmax::softmax_typed,
+};
 use makedrt_backend::{
-    compute_backend::config::*,
     compute_backend::ComputeBackend,
+    compute_backend::config::*,
     errors::BackendError,
-    storage::{cpu_storage::CpuStorage, Storage},
+    storage::{Storage, cpu_storage::CpuStorage},
     tensor::DType,
     tensor::Tensor,
 };
-use kernels::{matmul::matmul_typed, add::add_typed, rms_norm::rms_norm_typed, rope::rope_typed, softmax::softmax_typed, silu_mul::silu_mul_typed};
 
 pub struct CpuBackend;
 
@@ -56,13 +59,8 @@ impl ComputeBackend for CpuBackend {
         Ok(())
     }
 
-    fn embedding(
-        &self,
-        table: &Tensor,
-        ids: &[u32],
-        out: &mut Tensor,
-    ) -> Result<(), BackendError> {
-            if table.dtype() != out.dtype() {
+    fn embedding(&self, table: &Tensor, ids: &[u32], out: &mut Tensor) -> Result<(), BackendError> {
+        if table.dtype() != out.dtype() {
             return Err(BackendError::DTypeMismatch {
                 expected: table.dtype().to_string(),
                 got: out.dtype().to_string(),
@@ -95,10 +93,7 @@ impl ComputeBackend for CpuBackend {
             let id = id as usize;
 
             if id >= vocab_size {
-                return Err(BackendError::TokenIdOutOfRange {
-                    id,
-                    vocab_size,
-                });
+                return Err(BackendError::TokenIdOutOfRange { id, vocab_size });
             }
         }
 
@@ -156,13 +151,15 @@ impl ComputeBackend for CpuBackend {
             });
         }
 
-        if let Some(bias) = cfg.bias.as_ref() && bias.dtype() != dtype {
+        if let Some(bias) = cfg.bias.as_ref()
+            && bias.dtype() != dtype
+        {
             return Err(BackendError::DTypeMismatch {
                 expected: dtype.to_string(),
                 got: bias.dtype().to_string(),
             });
         }
-        
+
         if a.ndim() != 2 || b.ndim() != 2 || out.ndim() != 2 {
             return Err(BackendError::InvalidShape {
                 expected: "rank-2 a, b and out".to_string(),
@@ -174,15 +171,17 @@ impl ComputeBackend for CpuBackend {
                 ),
             });
         }
-    
+
         if !a.is_contiguous() || !b.is_contiguous() || !out.is_contiguous() {
             return Err(BackendError::NonContiguous);
         }
 
-        if let Some(bias) = cfg.bias.as_ref() && !bias.is_contiguous() {
+        if let Some(bias) = cfg.bias.as_ref()
+            && !bias.is_contiguous()
+        {
             return Err(BackendError::NonContiguous);
         }
-    
+
         let m = a.shape()[0];
         let k = a.shape()[1];
 
@@ -192,7 +191,7 @@ impl ComputeBackend for CpuBackend {
         } else {
             // b[K, N]
             (b.shape()[0], b.shape()[1])
-        };        
+        };
 
         if b_k != k {
             return Err(BackendError::InvalidShape {
@@ -209,26 +208,23 @@ impl ComputeBackend for CpuBackend {
             });
         }
 
-        if let Some(bias) = cfg.bias.as_ref() && bias.shape() != [n].as_slice() {
+        if let Some(bias) = cfg.bias.as_ref()
+            && bias.shape() != [n].as_slice()
+        {
             return Err(BackendError::InvalidShape {
                 expected: format!("bias=[{n}]"),
                 got: format!("{:?}", bias.shape()),
             });
         }
-        
+
         match dtype {
             DType::F32 => matmul_typed::<f32>(a, b, cfg, out),
             DType::F16 => matmul_typed::<half::f16>(a, b, cfg, out),
-            DType::BF16 => matmul_typed::<half::bf16>(a, b, cfg, out), 
+            DType::BF16 => matmul_typed::<half::bf16>(a, b, cfg, out),
         }
     }
 
-    fn add(
-        &self,
-        a: &Tensor,
-        b: &Tensor,
-        out: &mut Tensor,
-    ) -> Result<(), BackendError> {
+    fn add(&self, a: &Tensor, b: &Tensor, out: &mut Tensor) -> Result<(), BackendError> {
         let dtype = a.dtype();
 
         if b.dtype() != dtype {
@@ -296,11 +292,7 @@ impl ComputeBackend for CpuBackend {
         if x.ndim() == 0 || weight.ndim() != 1 {
             return Err(BackendError::InvalidShape {
                 expected: "x=[..., hidden], weight=[hidden]".to_string(),
-                got: format!(
-                    "x={:?}, weight={:?}",
-                    x.shape(),
-                    weight.shape()
-                ),
+                got: format!("x={:?}, weight={:?}", x.shape(), weight.shape()),
             });
         }
 
@@ -320,10 +312,7 @@ impl ComputeBackend for CpuBackend {
             });
         }
 
-        if !x.is_contiguous()
-            || !weight.is_contiguous()
-            || !out.is_contiguous()
-        {
+        if !x.is_contiguous() || !weight.is_contiguous() || !out.is_contiguous() {
             return Err(BackendError::NonContiguous);
         }
 
@@ -340,12 +329,7 @@ impl ComputeBackend for CpuBackend {
         }
     }
 
-    fn rope(
-        &self,
-        q: &mut Tensor,
-        k: &mut Tensor,
-        cfg: &RopeConfig,
-    ) -> Result<(), BackendError> {
+    fn rope(&self, q: &mut Tensor, k: &mut Tensor, cfg: &RopeConfig) -> Result<(), BackendError> {
         let dtype = q.dtype();
 
         if k.dtype() != dtype {
@@ -357,8 +341,7 @@ impl ComputeBackend for CpuBackend {
 
         if q.ndim() != 3 || k.ndim() != 3 {
             return Err(BackendError::InvalidShape {
-                expected: "q=[seq, q_heads, head_dim], k=[seq, k_heads, head_dim]"
-                    .to_string(),
+                expected: "q=[seq, q_heads, head_dim], k=[seq, k_heads, head_dim]".to_string(),
                 got: format!("q={:?}, k={:?}", q.shape(), k.shape()),
             });
         }
@@ -414,8 +397,7 @@ impl ComputeBackend for CpuBackend {
                 let inv_freq = 1.0f32 / cfg.theta.powf(exponent);
                 let angle = position * inv_freq;
 
-                sin_cos[seq_idx * half_dim + pair] =
-                    (angle.sin(), angle.cos());
+                sin_cos[seq_idx * half_dim + pair] = (angle.sin(), angle.cos());
             }
         }
 
@@ -500,12 +482,7 @@ impl ComputeBackend for CpuBackend {
         }
     }
 
-    fn silu_mul(
-        &self,
-        gate: &Tensor,
-        up: &Tensor,
-        out: &mut Tensor,
-    ) -> Result<(), BackendError> {
+    fn silu_mul(&self, gate: &Tensor, up: &Tensor, out: &mut Tensor) -> Result<(), BackendError> {
         let dtype = gate.dtype();
 
         if up.dtype() != dtype {
@@ -536,10 +513,7 @@ impl ComputeBackend for CpuBackend {
             });
         }
 
-        if !gate.is_contiguous()
-            || !up.is_contiguous()
-            || !out.is_contiguous()
-        {
+        if !gate.is_contiguous() || !up.is_contiguous() || !out.is_contiguous() {
             return Err(BackendError::NonContiguous);
         }
 
@@ -559,31 +533,20 @@ mod tests {
         let bytes = match dtype {
             DType::F32 => bytemuck::cast_slice(data).to_vec(),
             DType::F16 => {
-                let values: Vec<half::f16> = data
-                    .iter()
-                    .copied()
-                    .map(half::f16::from_f32)
-                    .collect();
+                let values: Vec<half::f16> =
+                    data.iter().copied().map(half::f16::from_f32).collect();
 
                 bytemuck::cast_slice(&values).to_vec()
             }
             DType::BF16 => {
-                let values: Vec<half::bf16> = data
-                    .iter()
-                    .copied()
-                    .map(half::bf16::from_f32)
-                    .collect();
+                let values: Vec<half::bf16> =
+                    data.iter().copied().map(half::bf16::from_f32).collect();
 
                 bytemuck::cast_slice(&values).to_vec()
             }
         };
 
-        Tensor::from_storage(
-            Storage::Cpu(CpuStorage::from_bytes(bytes)),
-            shape,
-            dtype,
-        )
-        .unwrap()
+        Tensor::from_storage(Storage::Cpu(CpuStorage::from_bytes(bytes)), shape, dtype).unwrap()
     }
 
     fn read_tensor(t: &Tensor) -> Vec<f32> {
@@ -598,23 +561,17 @@ mod tests {
         let end = start + t.numel();
 
         match t.dtype() {
-            DType::F32 => {
-                bytemuck::cast_slice::<u8, f32>(bytes)[start..end].to_vec()
-            }
-            DType::F16 => {
-                bytemuck::cast_slice::<u8, half::f16>(bytes)[start..end]
-                    .iter()
-                    .copied()
-                    .map(half::f16::to_f32)
-                    .collect()
-            }
-            DType::BF16 => {
-                bytemuck::cast_slice::<u8, half::bf16>(bytes)[start..end]
-                    .iter()
-                    .copied()
-                    .map(half::bf16::to_f32)
-                    .collect()
-            }
+            DType::F32 => bytemuck::cast_slice::<u8, f32>(bytes)[start..end].to_vec(),
+            DType::F16 => bytemuck::cast_slice::<u8, half::f16>(bytes)[start..end]
+                .iter()
+                .copied()
+                .map(half::f16::to_f32)
+                .collect(),
+            DType::BF16 => bytemuck::cast_slice::<u8, half::bf16>(bytes)[start..end]
+                .iter()
+                .copied()
+                .map(half::bf16::to_f32)
+                .collect(),
         }
     }
 
@@ -629,9 +586,7 @@ mod tests {
     fn assert_close(actual: &[f32], expected: &[f32], tol: f32) {
         assert_eq!(actual.len(), expected.len());
 
-        for (i, (&actual, &expected)) in
-            actual.iter().zip(expected.iter()).enumerate()
-        {
+        for (i, (&actual, &expected)) in actual.iter().zip(expected.iter()).enumerate() {
             assert!(
                 (actual - expected).abs() <= tol,
                 "index {i}: actual={actual}, expected={expected}, tol={tol}"
@@ -639,11 +594,7 @@ mod tests {
         }
     }
 
-    fn softmax_reference(
-        row: &[f32],
-        scale: f32,
-        allowed: usize,
-    ) -> Vec<f32> {
+    fn softmax_reference(row: &[f32], scale: f32, allowed: usize) -> Vec<f32> {
         assert!(allowed > 0 && allowed <= row.len());
 
         let max = row[..allowed]
@@ -721,20 +672,12 @@ mod tests {
         let backend = CpuBackend;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let src = tensor(
-                &[1.0, -2.0, 3.5, 4.0],
-                &[2, 2],
-                dtype,
-            );
+            let src = tensor(&[1.0, -2.0, 3.5, 4.0], &[2, 2], dtype);
             let mut dst = backend.alloc(&[2, 2], dtype).unwrap();
 
             backend.copy(&src, &mut dst).unwrap();
 
-            assert_close(
-                &read_tensor(&dst),
-                &[1.0, -2.0, 3.5, 4.0],
-                tolerance(dtype),
-            );
+            assert_close(&read_tensor(&dst), &[1.0, -2.0, 3.5, 4.0], tolerance(dtype));
         }
     }
 
@@ -742,21 +685,14 @@ mod tests {
     fn copy_supports_overlapping_views() {
         let backend = CpuBackend;
 
-        let t = tensor(
-            &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
-            &[6],
-            DType::F32,
-        );
+        let t = tensor(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0], &[6], DType::F32);
 
         let src = t.narrow(0, 0, 5).unwrap();
         let mut dst = t.narrow(0, 1, 5).unwrap();
 
         backend.copy(&src, &mut dst).unwrap();
 
-        assert_eq!(
-            read_tensor(&t),
-            vec![0.0, 0.0, 1.0, 2.0, 3.0, 4.0]
-        );
+        assert_eq!(read_tensor(&t), vec![0.0, 0.0, 1.0, 2.0, 3.0, 4.0]);
     }
 
     #[test]
@@ -764,15 +700,7 @@ mod tests {
         let backend = CpuBackend;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let table = tensor(
-                &[
-                    0.0, 1.0,
-                    2.0, 3.0,
-                    4.0, 5.0,
-                ],
-                &[3, 2],
-                dtype,
-            );
+            let table = tensor(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0], &[3, 2], dtype);
 
             let ids = [2, 0, 2];
             let mut out = backend.alloc(&[3, 2], dtype).unwrap();
@@ -781,11 +709,7 @@ mod tests {
 
             assert_close(
                 &read_tensor(&out),
-                &[
-                    4.0, 5.0,
-                    0.0, 1.0,
-                    4.0, 5.0,
-                ],
+                &[4.0, 5.0, 0.0, 1.0, 4.0, 5.0],
                 tolerance(dtype),
             );
         }
@@ -796,24 +720,9 @@ mod tests {
         let backend = CpuBackend;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let a = tensor(
-                &[
-                    1.0, 2.0, 3.0,
-                    4.0, 5.0, 6.0,
-                ],
-                &[2, 3],
-                dtype,
-            );
+            let a = tensor(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], dtype);
 
-            let b = tensor(
-                &[
-                    1.0, 2.0,
-                    3.0, 4.0,
-                    5.0, 6.0,
-                ],
-                &[3, 2],
-                dtype,
-            );
+            let b = tensor(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[3, 2], dtype);
 
             let bias = tensor(&[0.5, -0.5], &[2], dtype);
             let mut out = backend.alloc(&[2, 2], dtype).unwrap();
@@ -827,10 +736,7 @@ mod tests {
 
             assert_close(
                 &read_tensor(&out),
-                &[
-                    22.5, 27.5,
-                    49.5, 63.5,
-                ],
+                &[22.5, 27.5, 49.5, 63.5],
                 tolerance(dtype),
             );
         }
@@ -841,24 +747,10 @@ mod tests {
         let backend = CpuBackend;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let a = tensor(
-                &[
-                    1.0, 2.0, 3.0,
-                    4.0, 5.0, 6.0,
-                ],
-                &[2, 3],
-                dtype,
-            );
+            let a = tensor(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], dtype);
 
             // b[N, K] = b[2, 3].
-            let b = tensor(
-                &[
-                    1.0, 2.0, 3.0,
-                    4.0, 5.0, 6.0,
-                ],
-                &[2, 3],
-                dtype,
-            );
+            let b = tensor(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], dtype);
 
             let mut out = backend.alloc(&[2, 2], dtype).unwrap();
 
@@ -871,10 +763,7 @@ mod tests {
 
             assert_close(
                 &read_tensor(&out),
-                &[
-                    14.0, 32.0,
-                    32.0, 77.0,
-                ],
+                &[14.0, 32.0, 32.0, 77.0],
                 tolerance(dtype),
             );
         }
@@ -891,11 +780,7 @@ mod tests {
 
             backend.add(&a, &b, &mut out).unwrap();
 
-            assert_close(
-                &read_tensor(&out),
-                &[1.5, 0.0, -1.0, 6.0],
-                tolerance(dtype),
-            );
+            assert_close(&read_tensor(&out), &[1.5, 0.0, -1.0, 6.0], tolerance(dtype));
         }
     }
 
@@ -905,33 +790,19 @@ mod tests {
         let eps = 1e-6;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let x = tensor(
-                &[
-                    1.0, 2.0,
-                    3.0, 4.0,
-                ],
-                &[2, 2],
-                dtype,
-            );
+            let x = tensor(&[1.0, 2.0, 3.0, 4.0], &[2, 2], dtype);
 
             let weight = tensor(&[0.5, 2.0], &[2], dtype);
             let mut out = backend.alloc(&[2, 2], dtype).unwrap();
 
-            backend
-                .rms_norm(&x, &weight, eps, &mut out)
-                .unwrap();
+            backend.rms_norm(&x, &weight, eps, &mut out).unwrap();
 
             let inv0 = 1.0 / (2.5f32 + eps).sqrt();
             let inv1 = 1.0 / (12.5f32 + eps).sqrt();
 
             assert_close(
                 &read_tensor(&out),
-                &[
-                    0.5 * inv0,
-                    4.0 * inv0,
-                    1.5 * inv1,
-                    8.0 * inv1,
-                ],
+                &[0.5 * inv0, 4.0 * inv0, 1.5 * inv1, 8.0 * inv1],
                 tolerance(dtype),
             );
         }
@@ -942,10 +813,7 @@ mod tests {
         let backend = CpuBackend;
 
         let q_data = [1.0, 2.0, 3.0, 4.0];
-        let k_data = [
-            0.0, 1.0, 2.0, 3.0,
-            5.0, 6.0, 7.0, 8.0,
-        ];
+        let k_data = [0.0, 1.0, 2.0, 3.0, 5.0, 6.0, 7.0, 8.0];
 
         let theta = 10_000.0;
         let position = 2;
@@ -961,21 +829,11 @@ mod tests {
 
             backend.rope(&mut q, &mut k, &cfg).unwrap();
 
-            let expected_q =
-                rope_reference(&q_data, 1, 4, position, theta);
-            let expected_k =
-                rope_reference(&k_data, 2, 4, position, theta);
+            let expected_q = rope_reference(&q_data, 1, 4, position, theta);
+            let expected_k = rope_reference(&k_data, 2, 4, position, theta);
 
-            assert_close(
-                &read_tensor(&q),
-                &expected_q,
-                tolerance(dtype),
-            );
-            assert_close(
-                &read_tensor(&k),
-                &expected_k,
-                tolerance(dtype),
-            );
+            assert_close(&read_tensor(&q), &expected_q, tolerance(dtype));
+            assert_close(&read_tensor(&k), &expected_k, tolerance(dtype));
         }
     }
 
@@ -985,14 +843,7 @@ mod tests {
         let scale = 0.5;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let x = tensor(
-                &[
-                    1.0, 2.0, 3.0,
-                    -1.0, 0.0, 1.0,
-                ],
-                &[2, 3],
-                dtype,
-            );
+            let x = tensor(&[1.0, 2.0, 3.0, -1.0, 0.0, 1.0], &[2, 3], dtype);
 
             let mut out = backend.alloc(&[2, 3], dtype).unwrap();
 
@@ -1006,14 +857,9 @@ mod tests {
             let row0 = softmax_reference(&[1.0, 2.0, 3.0], scale, 3);
             let row1 = softmax_reference(&[-1.0, 0.0, 1.0], scale, 3);
 
-            let expected: Vec<f32> =
-                row0.into_iter().chain(row1).collect();
+            let expected: Vec<f32> = row0.into_iter().chain(row1).collect();
 
-            assert_close(
-                &read_tensor(&out),
-                &expected,
-                tolerance(dtype),
-            );
+            assert_close(&read_tensor(&out), &expected, tolerance(dtype));
         }
     }
 
@@ -1022,14 +868,7 @@ mod tests {
         let backend = CpuBackend;
 
         for dtype in [DType::F32, DType::F16, DType::BF16] {
-            let x = tensor(
-                &[
-                    1.0, 2.0, 3.0, 4.0,
-                    4.0, 3.0, 2.0, 1.0,
-                ],
-                &[2, 4],
-                dtype,
-            );
+            let x = tensor(&[1.0, 2.0, 3.0, 4.0, 4.0, 3.0, 2.0, 1.0], &[2, 4], dtype);
 
             let mut out = backend.alloc(&[2, 4], dtype).unwrap();
 
@@ -1042,19 +881,12 @@ mod tests {
 
             // q_len=2, kv_len=4:
             // query 0 видит ключи 0..=2, query 1 — все четыре.
-            let row0 =
-                softmax_reference(&[1.0, 2.0, 3.0, 4.0], 1.0, 3);
-            let row1 =
-                softmax_reference(&[4.0, 3.0, 2.0, 1.0], 1.0, 4);
+            let row0 = softmax_reference(&[1.0, 2.0, 3.0, 4.0], 1.0, 3);
+            let row1 = softmax_reference(&[4.0, 3.0, 2.0, 1.0], 1.0, 4);
 
-            let expected: Vec<f32> =
-                row0.into_iter().chain(row1).collect();
+            let expected: Vec<f32> = row0.into_iter().chain(row1).collect();
 
-            assert_close(
-                &read_tensor(&out),
-                &expected,
-                tolerance(dtype),
-            );
+            assert_close(&read_tensor(&out), &expected, tolerance(dtype));
         }
     }
 
@@ -1081,11 +913,7 @@ mod tests {
                 })
                 .collect();
 
-            assert_close(
-                &read_tensor(&out),
-                &expected,
-                tolerance(dtype),
-            );
+            assert_close(&read_tensor(&out), &expected, tolerance(dtype));
         }
     }
 }

@@ -152,7 +152,7 @@ fn contiguous_strides(shape: &[usize]) -> Dims {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{cpu_storage::CpuStorage, Storage};
+    use crate::storage::{Storage, cpu_storage::CpuStorage};
 
     fn storage_of(data: &[f32]) -> Storage {
         Storage::Cpu(CpuStorage::from_bytes(bytemuck::cast_slice(data).to_vec()))
