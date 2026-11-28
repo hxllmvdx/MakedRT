@@ -11,7 +11,7 @@ pub trait ComputeBackend {
 
     fn copy(&self, src: &Tensor, dst: &mut Tensor) -> Result<(), BackendError>;
 
-    fn embedding(&self, table: &Tensor, ids: &[u8], out: &mut Tensor) -> Result<(), BackendError>;
+    fn embedding(&self, table: &Tensor, ids: &[u32], out: &mut Tensor) -> Result<(), BackendError>;
 
     fn matmul(
         &self,

@@ -167,7 +167,10 @@ mod tests {
         let Storage::Cpu(st) = row.storage() else {
             panic!()
         };
-        let data = st.as_slice::<f32>();
+
+        let buf = st.read();
+        let data: &[f32] = bytemuck::cast_slice(&buf[..]);
+
         let start = row.offset();
         assert_eq!(&data[start..start + row.numel()], &[3.0, 4.0, 5.0]);
     }
